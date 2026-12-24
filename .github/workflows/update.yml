@@ -19,16 +19,29 @@ jobs:
         env:
           API_KEY: ${{ secrets.AIS_API_KEY }}
         run: |
-          curl -s -X GET "https://api.marinesia.com/api/v1/vessel/area?lat_min=30.0&lat_max=36.0&lon_min=128.0&lon_max=136.0&key=${API_KEY}" \
-            -H "Accept: application/json" \
-            -o ships.json || echo "[]" > ships.json
-          if [ ! -s ships.json ]; then
+          STATUS=$(curl -s -w "%{http_code}" -o ships.json \
+            "https://api.marinesia.com/api/v2/vessel/area?lat_min=30.0&lat_max=36.0&long_min=128.0&long_max=136.0&key=${API_KEY}")
+
+          if [ "$STATUS" != "200" ]; then
+            echo "v2 failed ($STATUS), trying v1 nearby..."
+            STATUS=$(curl -s -w "%{http_code}" -o ships.json \
+              "https://api.marinesia.com/api/v1/vessel/nearby?lat_min=30.0&lat_max=36.0&long_min=128.0&long_max=136.0&key=${API_KEY}")
+          fi
+
+          if [ "$STATUS" != "200" ] || [ ! -s ships.json ]; then
+            echo "API error: HTTP $STATUS"
+            cat ships.json || true
             echo "[]" > ships.json
           fi
 
-      - name: Commit and push updated data
+      - name: Commit and push ships.json
         run: |
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ships.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update ship data" && git push)
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Update ships.json"
+            git push
+          fi
